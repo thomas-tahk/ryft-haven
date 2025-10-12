@@ -1,0 +1,29 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+.import/
+
+# Mono/C# specific ignores
+.mono/
+data_*/
+mono_crash.*.json
+
+# System/Editor files
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+
+# Build outputs
+builds/
+*.zip
+*.dmg
+*.app
+*.exe
+*.x86
+*.x86_64
+*.pck
+
+# Logs
+*.log
