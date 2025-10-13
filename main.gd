@@ -33,11 +33,15 @@ var beat_interval: float = 0.0
 var beat_timer: float = 0.0
 var time_elapsed: float = 0.0
 
-# Rhythm pattern (8-beat loop that repeats)
-# Pattern: tap, tap, rest, tap, rest, rest, tap, rest
+# Rhythm pattern (morse code: AGDG)
+# A = .-  (tap rest tap)
+# G = --. (tap rest tap rest tap)
+# D = -.. (tap rest tap rest tap)
+# G = --. (tap rest tap rest tap)
 # 0 = rest, 1 = tap
-var base_pattern: Array = [1, 1, 0, 1, 0, 0, 1, 0]
-var npc_pattern: Array = [1, 1, 0, 1, 0, 0, 1, 0]  # NPC pattern (same as base)
+# Pattern spells "AGDG" in morse code (24 beats = 14.4s at 100 BPM)
+var base_pattern: Array = [1,0,1, 0,0, 1,0,1,0,1, 0,0, 1,0,1,0,1, 0,0, 1,0,1,0,1]
+var npc_pattern: Array = [1,0,1, 0,0, 1,0,1,0,1, 0,0, 1,0,1,0,1, 0,0, 1,0,1,0,1]  # Same as base
 var player_pattern: Array = []  # Player responds one beat after NPC
 var beat_pattern: Array = []  # Will hold beat indices to tap (for player during PLAY)
 var pattern_index: int = 0
