@@ -2,15 +2,14 @@ extends Node2D
 
 # Signals
 signal beat_hit
-signal lift_evaluated(result: String, points: int)
+signal tap_evaluated(result: String, points: int)
+signal set_complete
 
 # Game states
 enum GameState {
 	READY,
-	LIFTING,
-	EVALUATING,
-	SUCCESS,
-	FAILED
+	PLAYING,
+	SET_COMPLETE
 }
 
 # Timing windows (in seconds)
@@ -18,36 +17,33 @@ const TIMING_PERFECT = 0.02
 const TIMING_GOOD = 0.05
 const TIMING_OK = 0.08
 
-# Scoring
+# Scoring (no multipliers)
 const POINTS_PERFECT = 100
 const POINTS_GOOD = 50
 const POINTS_OK = 25
 
 # Beat timing
-var bpm: float = 80.0
+var bpm: float = 100.0
 var beat_interval: float = 0.0
 var beat_timer: float = 0.0
-var current_beat: int = 0
-var next_beat_time: float = 0.0
+var time_elapsed: float = 0.0
+
+# Rhythm pattern (which beats require input)
+# For now: every beat for first 20 beats
+var beat_pattern: Array = []
+var pattern_index: int = 0
+var total_beats_in_pattern: int = 20
 
 # Game state
 var current_state: GameState = GameState.READY
-var score: int = 0
-var combo: int = 0
-var successful_lifts: int = 0
-
-# Input tracking
-var press_time: float = 0.0
-var press_beat: int = -1
-var is_holding: bool = false
+var tap_results: Array = []  # Track timing quality for each tap
 
 # UI references
-@onready var score_label = $UI/ScoreLabel
-@onready var combo_label = $UI/ComboLabel
+@onready var progress_label = $UI/ProgressLabel
 @onready var instruction_label = $UI/InstructionLabel
 @onready var timing_feedback_label = $UI/TimingFeedbackLabel
-@onready var barbell = $GameArea/Barbell
 @onready var beat_marker = $GameArea/TimingIndicator/BeatMarker
+@onready var player_character = $GameArea/PlayerCharacter
 
 # Audio references
 @onready var metronome_player = $Audio/MetronomePlayer
@@ -56,158 +52,174 @@ var is_holding: bool = false
 
 func _ready():
 	beat_interval = 60.0 / bpm
-	next_beat_time = beat_interval
-	update_ui()
+
+	# Generate simple beat pattern - tap on every beat
+	for i in range(total_beats_in_pattern):
+		beat_pattern.append(i)
 
 	# Connect signals
 	beat_hit.connect(_on_beat_hit)
-	lift_evaluated.connect(_on_lift_evaluated)
+	tap_evaluated.connect(_on_tap_evaluated)
+	set_complete.connect(_on_set_complete)
 
-	# Set initial barbell position
-	barbell.position.y = -40
+	update_ui()
+	instruction_label.text = "PRESS SPACE TO START"
 
 func _process(delta: float):
-	# Update beat timer
-	beat_timer += delta
+	if current_state != GameState.PLAYING:
+		return
 
-	# Check for beat
-	if beat_timer >= next_beat_time:
-		current_beat += 1
-		next_beat_time += beat_interval
-		beat_hit.emit()
+	# Update timers
+	beat_timer += delta
+	time_elapsed += delta
 
 	# Update visual timing indicator
 	update_timing_indicator()
 
-	# Handle state-specific behavior
-	match current_state:
-		GameState.LIFTING:
-			# Animate barbell rising
-			if is_holding:
-				var lift_progress = get_time_since_press() / beat_interval
-				barbell.position.y = lerp(-40.0, -120.0, lift_progress)
-
 func _input(event: InputEvent):
 	if event.is_action_pressed("lift"):
-		handle_press()
-	elif event.is_action_released("lift"):
-		handle_release()
+		handle_tap()
 
-func handle_press():
-	if current_state != GameState.READY:
+func handle_tap():
+	if current_state == GameState.READY:
+		# Start the game
+		start_game()
 		return
 
-	press_time = beat_timer
-	press_beat = current_beat
-	is_holding = true
-
-	# Evaluate press timing
-	var timing_error = get_timing_error(press_time)
-
-	if timing_error <= TIMING_OK:
-		# Valid press - transition to LIFTING
-		current_state = GameState.LIFTING
-		instruction_label.text = "RELEASE ON BEAT"
-	else:
-		# Missed the window
-		fail_lift("MISS")
-
-func handle_release():
-	if current_state != GameState.LIFTING:
-		is_holding = false
+	if current_state == GameState.SET_COMPLETE:
+		# Restart
+		get_tree().reload_current_scene()
 		return
 
-	is_holding = false
-	current_state = GameState.EVALUATING
-
-	# Check if released on the next beat
-	var expected_release_beat = press_beat + 1
-	var is_correct_beat = current_beat >= expected_release_beat
-
-	if not is_correct_beat:
-		# Released too early
-		fail_lift("TOO EARLY")
+	if current_state != GameState.PLAYING:
 		return
 
-	# Evaluate release timing
-	var timing_error = get_timing_error(beat_timer)
+	# Evaluate tap timing
+	var timing_error = get_timing_error()
+	var rating = ""
+	var points = 0
 
 	if timing_error <= TIMING_PERFECT:
-		complete_lift("PERFECT", POINTS_PERFECT)
+		rating = "PERFECT"
+		points = POINTS_PERFECT
 	elif timing_error <= TIMING_GOOD:
-		complete_lift("GOOD", POINTS_GOOD)
+		rating = "GOOD"
+		points = POINTS_GOOD
 	elif timing_error <= TIMING_OK:
-		complete_lift("OK", POINTS_OK)
+		rating = "OK"
+		points = POINTS_OK
 	else:
-		fail_lift("MISS")
+		rating = "MISS"
+		points = 0
 
-func complete_lift(rating: String, points: int):
-	successful_lifts += 1
-	combo += 1
-
-	# Apply combo multiplier
-	var final_points = points * combo
-	score += final_points
+	# Record result
+	tap_results.append({"rating": rating, "points": points})
 
 	# Show feedback
-	show_timing_feedback(rating, final_points)
+	show_timing_feedback(rating, points)
 
-	# Play success sound
-	if success_player.stream:
+	# Play sound
+	if points > 0 and success_player.stream:
 		success_player.play()
-
-	# Emit signal
-	lift_evaluated.emit(rating, final_points)
-
-	# Check for BPM increase (every 5 successful lifts)
-	if successful_lifts % 5 == 0:
-		increase_bpm()
-
-	# Transition to SUCCESS state briefly
-	current_state = GameState.SUCCESS
-	await get_tree().create_timer(0.3).timeout
-
-	# Reset for next lift
-	reset_for_next_lift()
-
-func fail_lift(reason: String):
-	combo = 0
-
-	# Show feedback
-	show_timing_feedback(reason, 0)
-
-	# Play fail sound
-	if fail_player.stream:
+	elif points == 0 and fail_player.stream:
 		fail_player.play()
 
+	# Animate character (up pose briefly)
+	animate_character_lift()
+
 	# Emit signal
-	lift_evaluated.emit(reason, 0)
+	tap_evaluated.emit(rating, points)
 
-	# Game over
-	current_state = GameState.FAILED
-	instruction_label.text = "GAME OVER - PRESS R TO RESTART"
+	# Move to next beat in pattern
+	pattern_index += 1
+	if pattern_index >= beat_pattern.size():
+		# Set complete!
+		end_set()
+	else:
+		update_ui()
 
-func reset_for_next_lift():
-	current_state = GameState.READY
-	instruction_label.text = "PRESS ON BEAT"
-	barbell.position.y = -40
-	press_beat = -1
+func start_game():
+	current_state = GameState.PLAYING
+	beat_timer = 0.0
+	time_elapsed = 0.0
+	pattern_index = 0
+	tap_results.clear()
+	instruction_label.text = "TAP ON BEAT"
 	update_ui()
 
-func get_timing_error(time: float) -> float:
-	# Calculate distance to nearest beat
-	var time_since_beat = fmod(time, beat_interval)
-	var time_to_next_beat = beat_interval - time_since_beat
-	return min(time_since_beat, time_to_next_beat)
+func end_set():
+	current_state = GameState.SET_COMPLETE
 
-func get_time_since_press() -> float:
-	return beat_timer - press_time
+	# Calculate stats
+	var total_points = 0
+	var perfect_count = 0
+	var good_count = 0
+	var ok_count = 0
+	var miss_count = 0
+
+	for result in tap_results:
+		total_points += result.points
+		match result.rating:
+			"PERFECT": perfect_count += 1
+			"GOOD": good_count += 1
+			"OK": ok_count += 1
+			"MISS": miss_count += 1
+
+	var max_points = total_beats_in_pattern * POINTS_PERFECT
+	var percentage = (float(total_points) / float(max_points)) * 100.0
+
+	# Determine grade
+	var grade = "F"
+	if percentage >= 95: grade = "S"
+	elif percentage >= 85: grade = "A"
+	elif percentage >= 75: grade = "B"
+	elif percentage >= 65: grade = "C"
+	elif percentage >= 50: grade = "D"
+
+	# Display results
+	var result_text = "SET COMPLETE!\n"
+	result_text += "Grade: %s (%.0f%%)\n" % [grade, percentage]
+	result_text += "Perfect: %d | Good: %d | OK: %d | Miss: %d\n" % [perfect_count, good_count, ok_count, miss_count]
+	result_text += "PRESS SPACE TO RETRY"
+
+	instruction_label.text = result_text
+
+	set_complete.emit()
+
+func get_timing_error() -> float:
+	# Calculate distance to the expected beat
+	if pattern_index >= beat_pattern.size():
+		return 999.0  # No more beats
+
+	var expected_beat = beat_pattern[pattern_index]
+	var expected_time = expected_beat * beat_interval
+	var time_diff = abs(beat_timer - expected_time)
+
+	# Also check if we're close to the next cycle (wrapping)
+	var time_since_beat = fmod(beat_timer, beat_interval)
+	var time_to_next_beat = beat_interval - time_since_beat
+
+	return min(time_since_beat, time_to_next_beat)
 
 func update_timing_indicator():
 	# Move beat marker across the timing bar
 	var progress = fmod(beat_timer, beat_interval) / beat_interval
 	var bar_width = 300.0
 	beat_marker.position.x = progress * bar_width - 10
+
+func animate_character_lift():
+	# Swap to "up" pose, then back to "down" after a delay
+	var down_pose = player_character.get_node("DownPose")
+	var up_pose = player_character.get_node("UpPose")
+
+	down_pose.visible = false
+	up_pose.visible = true
+
+	await get_tree().create_timer(0.2).timeout
+
+	if current_state == GameState.PLAYING:
+		down_pose.visible = true
+		up_pose.visible = false
 
 func show_timing_feedback(text: String, points: int):
 	if points > 0:
@@ -221,26 +233,18 @@ func show_timing_feedback(text: String, points: int):
 	tween.tween_property(timing_feedback_label, "modulate:a", 0.0, 1.0)
 
 func update_ui():
-	score_label.text = "SCORE: %d" % score
-	combo_label.text = "COMBO: x%d" % max(1, combo)
-
-func increase_bpm():
-	bpm += 15
-	beat_interval = 60.0 / bpm
-	print("BPM increased to: ", bpm)
+	if current_state == GameState.PLAYING:
+		progress_label.text = "BEAT: %d / %d" % [pattern_index + 1, total_beats_in_pattern]
+	else:
+		progress_label.text = ""
 
 func _on_beat_hit():
-	# Play metronome sound
-	if metronome_player.stream:
+	# Play metronome sound on beat
+	if metronome_player.stream and current_state == GameState.PLAYING:
 		metronome_player.play()
 
-	# Visual feedback (optional - could pulse the beat marker)
-	pass
+func _on_tap_evaluated(result: String, points: int):
+	pass  # Already handled in handle_tap
 
-func _on_lift_evaluated(result: String, points: int):
-	update_ui()
-
-# Restart functionality
-func _unhandled_input(event: InputEvent):
-	if event.is_action_pressed("ui_accept") and current_state == GameState.FAILED:
-		get_tree().reload_current_scene()
+func _on_set_complete():
+	pass  # Results already displayed in end_set()

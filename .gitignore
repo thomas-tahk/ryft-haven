@@ -27,3 +27,10 @@ builds/
 
 # Logs
 *.log
+
+# Development documentation (not part of game)
+PROJECT_SUMMARY.md
+SPRITE_GUIDE.md
+
+# Placeholder imports
+placeholder_character.png.import

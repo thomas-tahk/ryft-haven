@@ -15,13 +15,37 @@ A single-screen rhythm game where players time button presses to successfully co
 
 ---
 
-## Core Mechanic
+## DESIGN PIVOT - CURRENT IMPLEMENTATION
 
-### The Deadlift Timing System
-- **Press & Hold:** Player presses input key on the beat to initiate the lift
-- **Strain Phase:** Hold the key while the barbell rises (visual and audio feedback)
-- **Release:** Release on the next beat to complete the rep successfully
-- **Failure State:** Missing the timing window fails the lift and breaks the combo
+**The design has been simplified from the original concept below.** Here's what changed:
+
+### Original Plan (Not Implemented)
+- Press/hold/release mechanic
+- Endless mode with BPM progression
+- Live score and combo display
+- Game over on first miss
+
+### Current Implementation (What's Actually Built)
+- **Single tap mechanic** - Just press SPACE on beat (no hold/release)
+- **Set-based gameplay** - Complete 20 taps, then receive grade
+- **Hidden scoring** - No live score, graded at end (S/A/B/C/D/F ranks)
+- **Two-pose animation** - Character swaps between down/up poses
+- **Fixed BPM** - 100 BPM, no progression
+- **Web-export optimized** - Delta-based timing (not audio sync)
+
+**Why?** Simpler = better for game jam. Rhythm feel matters more than complexity.
+
+See PROJECT_SUMMARY.md for full development history.
+
+---
+
+## Core Mechanic (CURRENT)
+
+### Single-Tap Rhythm System
+- **Tap on beat:** Player presses SPACE when beat marker is at the right edge
+- **Character animates:** Swaps from "down" pose to "up" pose briefly
+- **Timing evaluated:** PERFECT/GOOD/OK/MISS based on timing precision
+- **Continue until set complete:** 20 taps total, then grade screen
 
 ### Timing Windows (from most to least precise)
 ```
@@ -33,19 +57,26 @@ MISS:    Outside window (0 points, combo break)
 
 ---
 
-## Progression & Difficulty
+## Progression & Difficulty (CURRENT)
 
-### Escalating Challenge
-1. **Starting BPM:** 80 (slow, forgiving)
-2. **Increment:** Every 5 successful lifts, BPM increases by 15-20
-3. **Visual Feedback:** Barbell plates increase with difficulty (aesthetic only)
-4. **Game Over:** First failed lift ends the run
+### Single-Set Structure
+1. **Fixed BPM:** 100 (moderate tempo)
+2. **Fixed pattern:** Tap on every beat (20 total)
+3. **No progression:** Same difficulty throughout set
+4. **Set completes** even if you miss - all taps are evaluated
 
-### Score System
-- Points per successful lift (based on timing accuracy)
-- Combo multiplier (consecutive successful lifts)
-- High score tracking
-- Optional: Streak counter display
+### Grading System (End of Set)
+- **S Grade:** 95%+ of maximum points
+- **A Grade:** 85-94%
+- **B Grade:** 75-84%
+- **C Grade:** 65-74%
+- **D Grade:** 50-64%
+- **F Grade:** Below 50%
+
+**Displayed stats:**
+- Final grade and percentage
+- Perfect / Good / OK / Miss counts
+- Option to retry immediately
 
 ---
 
@@ -56,28 +87,33 @@ MISS:    Outside window (0 points, combo break)
 - **Simplicity:** Geometric shapes acceptable - prioritize readability
 - **Animation:** Minimal but satisfying - focus on the lift motion and timing indicator
 
-### Screen Layout
+### Screen Layout (CURRENT)
 ```
 ┌─────────────────────────────────┐
-│  SCORE: 1250    COMBO: x5       │
+│  BEAT: 5 / 20                   │
 ├─────────────────────────────────┤
 │                                 │
-│      [Character Sprite]         │
-│          ═══════                │ ← Barbell
+│      [Character Sprite]         │ ← Swaps down/up on tap
+│        (2-pose animation)       │
 │                                 │
 │                                 │
-│    [Timing Indicator Bar]       │ ← Visual beat guide
+│    [Timing Indicator Bar]       │ ← Yellow marker slides
 │                                 │
-│    PRESS ON BEAT / RELEASE      │ ← Instruction text
+│    PRESS SPACE TO START         │ ← Instruction text
 └─────────────────────────────────┘
 ```
 
-### Required Assets (Minimal)
-1. **Character sprite** - Simple figure in lifting position (can be stick figure or geometric)
-2. **Barbell sprite** - Simple bar with circular weight plates
-3. **Background** - Solid color or simple gradient (gym floor line optional)
-4. **UI elements** - Score text, combo counter, timing indicator
-5. **Timing indicator** - Visual metronome (bouncing ball, pulsing circle, or bar)
+### Required Assets (CURRENT)
+1. **Character sprites (2):**
+   - Down pose (bent forward, ready to lift)
+   - Up pose (standing, barbell overhead)
+   - See SPRITE_GUIDE.md for replacement instructions
+2. **Audio (3 minimum):**
+   - Metronome tick (plays every beat)
+   - Success sound (satisfying clang)
+   - Fail sound (dull thud or buzz)
+3. **Background** - Solid color is fine
+4. **Timing indicator** - Sliding bar (already implemented)
 
 ---
 
@@ -124,27 +160,27 @@ func _process(delta):
 
 **Recommended for Game Jam:** Start with Approach A, switch to B if time permits.
 
-#### 2. Input Detection
+#### 2. Input Detection (CURRENT)
 ```gdscript
-var input_pressed_time = 0.0
-var is_holding = false
-
 func _input(event):
     if event.is_action_pressed("lift"):
-        input_pressed_time = current_time
-        check_timing_accuracy(input_pressed_time)
+        handle_tap()  # Single tap only
 
-    if event.is_action_released("lift"):
-        check_release_timing()
+func handle_tap():
+    # Evaluate timing against expected beat
+    var timing_error = get_timing_error()
+    # Award points based on accuracy
+    # Animate character
+    # Move to next beat
 ```
 
-#### 3. State Machine
+#### 3. State Machine (CURRENT)
 **Game States:**
-- `READY` - Waiting for first input
-- `LIFTING` - Player holding, barbell rising
-- `EVALUATING` - Checking if release timing was correct
-- `SUCCESS` - Successful rep, brief pause before next
-- `FAILED` - Failed rep, game over
+- `READY` - Waiting for player to press SPACE to start
+- `PLAYING` - Active gameplay, accepting taps
+- `SET_COMPLETE` - Shows grade and stats, awaiting retry
+
+**Much simpler than original 5-state design.**
 
 ---
 
@@ -193,52 +229,66 @@ func _input(event):
 
 ---
 
-## Development Roadmap
+## Development Roadmap (UPDATED)
 
-### Day 1 (Friday evening)
-- [ ] Set up Godot project
-- [ ] Implement basic beat timer system
-- [ ] Create input detection with timing windows
-- [ ] Get SOMETHING on screen (even just a rectangle)
+### Completed (Day 1)
+- [x] Set up Godot project
+- [x] Implement delta-based beat timer
+- [x] Create tap input detection with timing windows
+- [x] Full game loop (ready → playing → set complete)
+- [x] Set-based grading system
+- [x] Visual timing indicator (sliding marker)
+- [x] Placeholder character animation (2 poses)
 
-### Day 2 (Saturday)
-- [ ] Implement full game loop (ready → lift → evaluate → next)
-- [ ] Add scoring system
-- [ ] Source/create basic audio (metronome + 2 SFX minimum)
-- [ ] Create or source minimal art assets
+### Next Steps (Day 2)
+- [ ] **Find/add audio files** (CRITICAL)
+  - Metronome tick
+  - Success sound
+  - Fail sound
+- [ ] **Find/create character sprites**
+  - Down pose
+  - Up pose
+  - See SPRITE_GUIDE.md
+- [ ] **Playtest and tune timing windows**
+  - Adjust if too strict/lenient
+  - Test with audio enabled
+- [ ] **Test web export**
+  - Ensure timing works in browser
 
-### Day 3 (Sunday)
-- [ ] Implement BPM progression
-- [ ] Add visual timing indicator
-- [ ] Polish animations and feedback
-- [ ] High score system
+### Polish (Day 3)
+- [ ] Create varied beat patterns (not every beat)
+- [ ] Add visual polish (particle effects, screen shake)
+- [ ] Multiple NPC characters (if time)
+- [ ] Background music integration
 
-### Day 4 (Monday/Tuesday morning)
-- [ ] Final polish and juice (screen shake, particles IF time)
-- [ ] Playtest and balance
-- [ ] Build and upload to itch.io
-- [ ] Write game description
+### Final (Day 4)
+- [ ] Final playtesting and balance
+- [ ] Build for web + desktop
+- [ ] Upload to itch.io
+- [ ] Write game description and credits
 
 ---
 
 ## Success Criteria
 
 ### Minimum Viable Product (MVP)
-- [ ] Beat plays at consistent tempo
-- [ ] Player can press/hold/release with timing feedback
-- [ ] Score increases on successful lifts
-- [ ] Game ends on failed lift
-- [ ] Basic visual representation of character + barbell
-- [ ] At least 2 sound effects (success + fail)
+- [x] Beat plays at consistent tempo (delta-based, 100 BPM)
+- [x] Player can tap with timing feedback
+- [x] Set-based grading system (S/A/B/C/D/F)
+- [x] Set completes after 20 taps
+- [x] Basic visual representation (placeholder rectangles)
+- [x] Visual feedback for timing quality (PERFECT/GOOD/OK text)
+- [ ] **NEEDED:** Audio files (metronome, success, fail)
+- [ ] **NEEDED:** Character sprites (down/up poses)
 
 ### Stretch Goals (if time permits)
-- [ ] Animated barbell lift
-- [ ] Particle effects on successful lift
+- [ ] Varied beat patterns (not just every beat)
+- [ ] Multiple NPC characters (Rhythm Heaven style)
+- [ ] Particle effects on successful tap
 - [ ] Screen shake/camera effects
-- [ ] Multiple difficulty modes
-- [ ] Background music that syncs with beats
-- [ ] Visual feedback for timing quality (PERFECT/GOOD/OK text)
-- [ ] Persistent high score
+- [ ] BPM changes within a set
+- [ ] Background music track
+- [ ] Web export testing
 
 ---
 
@@ -293,3 +343,14 @@ func _input(event):
 ---
 
 **Good luck! Remember: A complete, simple game is better than an incomplete ambitious one!**
+
+---
+
+## Additional Documentation
+
+- **PROJECT_SUMMARY.md** - Full development history and current state
+- **SPRITE_GUIDE.md** - How to replace placeholder sprites with real assets
+- **main.gd** - Core game logic (~244 lines, well-commented)
+- **main.tscn** - Main game scene
+
+**Current Status:** Core gameplay complete, needs audio + sprites
