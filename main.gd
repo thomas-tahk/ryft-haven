@@ -12,15 +12,15 @@ enum GameState {
 	SET_COMPLETE
 }
 
-# Timing windows (in seconds)
-const TIMING_PERFECT = 0.02
-const TIMING_GOOD = 0.05
-const TIMING_OK = 0.08
+# Timing windows (in seconds) - widened for better feel
+const TIMING_PERFECT = 0.05
+const TIMING_GOOD = 0.12
+const TIMING_OK = 0.20
 
-# Scoring (no multipliers)
+# Scoring (rebalanced - hitting the beat at all is rewarded)
 const POINTS_PERFECT = 100
-const POINTS_GOOD = 50
-const POINTS_OK = 25
+const POINTS_GOOD = 85
+const POINTS_OK = 65
 
 # Beat timing
 var bpm: float = 100.0
@@ -28,22 +28,34 @@ var beat_interval: float = 0.0
 var beat_timer: float = 0.0
 var time_elapsed: float = 0.0
 
-# Rhythm pattern (which beats require input)
-# For now: every beat for first 20 beats
-var beat_pattern: Array = []
+# Rhythm pattern (8-beat loop that repeats)
+# Pattern: tap, tap, rest, tap, rest, rest, tap, rest
+# 0 = rest, 1 = tap
+var base_pattern: Array = [1, 1, 0, 1, 0, 0, 1, 0]
+var beat_pattern: Array = []  # Will hold beat indices to tap
 var pattern_index: int = 0
-var total_beats_in_pattern: int = 20
+var total_beats_in_pattern: int = 0
+
+# Game duration (in seconds)
+var game_duration: float = 32.0  # 8-beat loop x 4 repetitions at 100 BPM
+var current_beat_in_pattern: int = 0
 
 # Game state
 var current_state: GameState = GameState.READY
 var tap_results: Array = []  # Track timing quality for each tap
 
 # UI references
-@onready var progress_label = $UI/ProgressLabel
 @onready var instruction_label = $UI/InstructionLabel
 @onready var timing_feedback_label = $UI/TimingFeedbackLabel
 @onready var beat_marker = $GameArea/TimingIndicator/BeatMarker
 @onready var player_character = $GameArea/PlayerCharacter
+
+# Results screen references
+@onready var results_screen = $UI/ResultsScreen
+@onready var form_label = $UI/ResultsScreen/ResultsContainer/FormLabel
+@onready var symbols_label = $UI/ResultsScreen/ResultsContainer/SymbolsLabel
+@onready var percentage_label = $UI/ResultsScreen/ResultsContainer/PercentageLabel
+@onready var breakdown_label = $UI/ResultsScreen/ResultsContainer/BreakdownLabel
 
 # Audio references
 @onready var metronome_player = $Audio/MetronomePlayer
@@ -53,16 +65,23 @@ var tap_results: Array = []  # Track timing quality for each tap
 func _ready():
 	beat_interval = 60.0 / bpm
 
-	# Generate simple beat pattern - tap on every beat
-	for i in range(total_beats_in_pattern):
-		beat_pattern.append(i)
+	# Generate beat pattern from 8-beat loop, repeat for game duration
+	var total_beats = int(game_duration / beat_interval)
+	var pattern_length = base_pattern.size()
+
+	for i in range(total_beats):
+		var pattern_pos = i % pattern_length
+		if base_pattern[pattern_pos] == 1:
+			beat_pattern.append(i)
+
+	total_beats_in_pattern = beat_pattern.size()
 
 	# Connect signals
 	beat_hit.connect(_on_beat_hit)
 	tap_evaluated.connect(_on_tap_evaluated)
 	set_complete.connect(_on_set_complete)
 
-	update_ui()
+	results_screen.visible = false
 	instruction_label.text = "PRESS SPACE TO START"
 
 func _process(delta: float):
@@ -72,6 +91,11 @@ func _process(delta: float):
 	# Update timers
 	beat_timer += delta
 	time_elapsed += delta
+
+	# Check if game duration is over
+	if time_elapsed >= game_duration:
+		end_set()
+		return
 
 	# Update visual timing indicator
 	update_timing_indicator()
@@ -88,6 +112,8 @@ func handle_tap():
 
 	if current_state == GameState.SET_COMPLETE:
 		# Restart
+		results_screen.visible = false
+		instruction_label.visible = true
 		get_tree().reload_current_scene()
 		return
 
@@ -132,20 +158,16 @@ func handle_tap():
 
 	# Move to next beat in pattern
 	pattern_index += 1
-	if pattern_index >= beat_pattern.size():
-		# Set complete!
-		end_set()
-	else:
-		update_ui()
 
 func start_game():
 	current_state = GameState.PLAYING
 	beat_timer = 0.0
 	time_elapsed = 0.0
 	pattern_index = 0
+	current_beat_in_pattern = 0
 	tap_results.clear()
+	results_screen.visible = false
 	instruction_label.text = "TAP ON BEAT"
-	update_ui()
 
 func end_set():
 	current_state = GameState.SET_COMPLETE
@@ -168,21 +190,45 @@ func end_set():
 	var max_points = total_beats_in_pattern * POINTS_PERFECT
 	var percentage = (float(total_points) / float(max_points)) * 100.0
 
-	# Determine grade
-	var grade = "F"
-	if percentage >= 95: grade = "S"
-	elif percentage >= 85: grade = "A"
-	elif percentage >= 75: grade = "B"
-	elif percentage >= 65: grade = "C"
-	elif percentage >= 50: grade = "D"
+	# Determine form rating and symbol count (flexing arms)
+	var form_text = ""
+	var symbol_count = 0
 
-	# Display results
-	var result_text = "SET COMPLETE!\n"
-	result_text += "Grade: %s (%.0f%%)\n" % [grade, percentage]
-	result_text += "Perfect: %d | Good: %d | OK: %d | Miss: %d\n" % [perfect_count, good_count, ok_count, miss_count]
-	result_text += "PRESS SPACE TO RETRY"
+	if percentage >= 95:
+		form_text = "PERFECT FORM"
+		symbol_count = 5
+	elif percentage >= 85:
+		form_text = "GREAT FORM"
+		symbol_count = 4
+	elif percentage >= 70:
+		form_text = "GOOD FORM"
+		symbol_count = 3
+	elif percentage >= 50:
+		form_text = "NEEDS WORK"
+		symbol_count = 2
+	elif percentage >= 30:
+		form_text = "SLOPPY FORM"
+		symbol_count = 1
+	else:
+		form_text = "SORRY SHAPE"
+		symbol_count = 0
 
-	instruction_label.text = result_text
+	# Build symbol string
+	var symbols = ""
+	for i in range(symbol_count):
+		symbols += "💪 "
+	if symbols == "":
+		symbols = "- - - - -"
+
+	# Update results screen
+	form_label.text = form_text
+	symbols_label.text = symbols
+	percentage_label.text = "%.0f%%" % percentage
+	breakdown_label.text = "Perfect: %d | Good: %d | OK: %d | Miss: %d" % [perfect_count, good_count, ok_count, miss_count]
+
+	# Show results screen
+	results_screen.visible = true
+	instruction_label.visible = false
 
 	set_complete.emit()
 
@@ -232,11 +278,6 @@ func show_timing_feedback(text: String, points: int):
 	var tween = create_tween()
 	tween.tween_property(timing_feedback_label, "modulate:a", 0.0, 1.0)
 
-func update_ui():
-	if current_state == GameState.PLAYING:
-		progress_label.text = "BEAT: %d / %d" % [pattern_index + 1, total_beats_in_pattern]
-	else:
-		progress_label.text = ""
 
 func _on_beat_hit():
 	# Play metronome sound on beat
