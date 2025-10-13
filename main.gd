@@ -7,14 +7,20 @@ signal set_complete
 # Game states
 enum GameState {
 	READY,
+	DEMO,
+	COUNTDOWN,
 	PLAYING,
 	SET_COMPLETE
 }
 
-# Timing windows (in seconds) - widened for better feel
-const TIMING_PERFECT = 0.05
-const TIMING_GOOD = 0.12
-const TIMING_OK = 0.20
+# Timing windows (in seconds) - adjusted for visual reaction time
+# Allows hits AFTER the beat to account for ~200ms reaction time
+const TIMING_PERFECT_EARLY = 0.05  # Can be slightly early
+const TIMING_PERFECT_LATE = 0.25   # Accepts reaction time
+const TIMING_GOOD_EARLY = 0.10
+const TIMING_GOOD_LATE = 0.35
+const TIMING_OK_EARLY = 0.15
+const TIMING_OK_LATE = 0.45
 
 # Scoring (rebalanced - hitting the beat at all is rewarded)
 const POINTS_PERFECT = 100
@@ -31,13 +37,20 @@ var time_elapsed: float = 0.0
 # Pattern: tap, tap, rest, tap, rest, rest, tap, rest
 # 0 = rest, 1 = tap
 var base_pattern: Array = [1, 1, 0, 1, 0, 0, 1, 0]
-var beat_pattern: Array = []  # Will hold beat indices to tap
+var npc_pattern: Array = [1, 1, 0, 1, 0, 0, 1, 0]  # NPC pattern (same as base)
+var player_pattern: Array = []  # Player responds one beat after NPC
+var beat_pattern: Array = []  # Will hold beat indices to tap (for player during PLAY)
 var pattern_index: int = 0
 var total_beats_in_pattern: int = 0
 
 # Game duration (in seconds)
+var demo_duration: float = 16.0  # 2 loops of pattern for demonstration
+var countdown_duration: float = 0.0  # Will be 4 beats (calculated in _ready)
 var game_duration: float = 32.0  # 8-beat loop x 4 repetitions at 100 BPM
 var current_beat_in_pattern: int = 0
+var countdown_timer: float = 0.0
+var countdown_step: int = 3  # 3, 2, 1, GO
+var last_npc_beat: int = -1  # Track last beat NPC lifted on
 
 # Game state
 var current_state: GameState = GameState.READY
@@ -46,6 +59,7 @@ var tap_results: Array = []  # Track timing quality for each tap
 # UI references
 @onready var instruction_label = $UI/InstructionLabel
 @onready var timing_feedback_label = $UI/TimingFeedbackLabel
+@onready var npc_character = $GameArea/NPCCharacter
 @onready var player_character = $GameArea/PlayerCharacter
 
 # Results screen references
@@ -61,15 +75,24 @@ var tap_results: Array = []  # Track timing quality for each tap
 
 func _ready():
 	beat_interval = 60.0 / bpm
+	countdown_duration = beat_interval * 4  # 4 beats for countdown (3, 2, 1, GO)
 
-	# Generate beat pattern from 8-beat loop, repeat for game duration
-	var total_beats = int(game_duration / beat_interval)
-	var pattern_length = base_pattern.size()
+	# Generate player pattern - synchronized with NPC (same timing)
+	# Player taps at same time as NPC, wide late-window accounts for reaction time
+	var pattern_length = npc_pattern.size()
+	player_pattern = npc_pattern.duplicate()  # Same as NPC pattern
 
-	for i in range(total_beats):
-		var pattern_pos = i % pattern_length
-		if base_pattern[pattern_pos] == 1:
-			beat_pattern.append(i)
+	# Generate beat pattern from player pattern for game duration
+	# Offset by demo + countdown beats since player only plays after those
+	var demo_beats = int(demo_duration / beat_interval)
+	var countdown_beats = 4  # 3, 2, 1, GO
+	var play_beats = int(game_duration / beat_interval)
+
+	for i in range(play_beats):
+		var absolute_beat = demo_beats + countdown_beats + i
+		var pattern_pos = absolute_beat % pattern_length
+		if player_pattern[pattern_pos] == 1:
+			beat_pattern.append(absolute_beat)
 
 	total_beats_in_pattern = beat_pattern.size()
 
@@ -81,15 +104,59 @@ func _ready():
 	instruction_label.text = "PRESS SPACE TO START"
 
 func _process(delta: float):
-	if current_state != GameState.PLAYING:
-		return
+	match current_state:
+		GameState.DEMO:
+			process_demo(delta)
+		GameState.COUNTDOWN:
+			process_countdown(delta)
+		GameState.PLAYING:
+			process_playing(delta)
 
+func process_demo(delta: float):
 	# Update timers
 	beat_timer += delta
 	time_elapsed += delta
 
+	# Check for beats to auto-lift NPC
+	check_npc_auto_lift()
+
+	# Check if demo duration is over
+	if time_elapsed >= demo_duration:
+		start_countdown()
+
+func process_countdown(delta: float):
+	# Keep beat timer going during countdown (don't break rhythm)
+	beat_timer += delta
+	time_elapsed += delta
+
+	# Keep NPC lifting during countdown as visual reference
+	check_npc_auto_lift()
+
+	countdown_timer += delta
+
+	# Each step lasts 0.6 seconds (one beat at 100 BPM)
+	if countdown_timer >= beat_interval:
+		countdown_timer = 0.0
+		countdown_step -= 1
+
+		if countdown_step > 0:
+			instruction_label.text = str(countdown_step)
+		elif countdown_step == 0:
+			instruction_label.text = "GO!"
+		else:
+			# Countdown complete, start playing
+			start_playing()
+
+func process_playing(delta: float):
+	# Update timers
+	beat_timer += delta
+	time_elapsed += delta
+
+	# Check for beats to auto-lift NPC (visual guide)
+	check_npc_auto_lift()
+
 	# Check if game duration is over
-	if time_elapsed >= game_duration:
+	if time_elapsed >= demo_duration + countdown_duration + game_duration:
 		end_set()
 		return
 
@@ -113,18 +180,25 @@ func handle_tap():
 	if current_state != GameState.PLAYING:
 		return
 
-	# Evaluate tap timing
-	var timing_error = get_timing_error()
+	# Evaluate tap timing with asymmetric windows (more lenient for late/reaction time)
+	var timing_result = get_timing_error_detailed()
+	var timing_error = timing_result.error
+	var is_late = timing_result.is_late
 	var rating = ""
 	var points = 0
 
-	if timing_error <= TIMING_PERFECT:
+	# Check against appropriate window (early vs late)
+	var perfect_window = TIMING_PERFECT_LATE if is_late else TIMING_PERFECT_EARLY
+	var good_window = TIMING_GOOD_LATE if is_late else TIMING_GOOD_EARLY
+	var ok_window = TIMING_OK_LATE if is_late else TIMING_OK_EARLY
+
+	if timing_error <= perfect_window:
 		rating = "PERFECT"
 		points = POINTS_PERFECT
-	elif timing_error <= TIMING_GOOD:
+	elif timing_error <= good_window:
 		rating = "GOOD"
 		points = POINTS_GOOD
-	elif timing_error <= TIMING_OK:
+	elif timing_error <= ok_window:
 		rating = "OK"
 		points = POINTS_OK
 	else:
@@ -153,14 +227,29 @@ func handle_tap():
 	pattern_index += 1
 
 func start_game():
-	current_state = GameState.PLAYING
+	# Start with demo
+	current_state = GameState.DEMO
 	beat_timer = 0.0
 	time_elapsed = 0.0
 	pattern_index = 0
 	current_beat_in_pattern = 0
+	last_npc_beat = -1
 	tap_results.clear()
 	results_screen.visible = false
-	instruction_label.text = "TAP ON BEAT"
+	instruction_label.text = "WATCH, THEN LIFT AFTER ME"
+
+func start_countdown():
+	current_state = GameState.COUNTDOWN
+	countdown_timer = 0.0
+	countdown_step = 3
+	instruction_label.text = "READY?"
+
+func start_playing():
+	current_state = GameState.PLAYING
+	# Reset pattern index for player's turn
+	pattern_index = 0
+	# Continue from where demo left off in time
+	instruction_label.text = "YOUR TURN!"
 
 func end_set():
 	current_state = GameState.SET_COMPLETE
@@ -226,19 +315,44 @@ func end_set():
 	set_complete.emit()
 
 func get_timing_error() -> float:
+	# Simple version for debug display
+	var result = get_timing_error_detailed()
+	return result.error
+
+func get_timing_error_detailed() -> Dictionary:
 	# Calculate distance to the expected beat
 	if pattern_index >= beat_pattern.size():
-		return 999.0  # No more beats
+		return {"error": 999.0, "is_late": false}
 
 	var expected_beat = beat_pattern[pattern_index]
 	var expected_time = expected_beat * beat_interval
-	var time_diff = abs(beat_timer - expected_time)
 
-	# Also check if we're close to the next cycle (wrapping)
+	# Calculate how far we are from the expected beat
 	var time_since_beat = fmod(beat_timer, beat_interval)
 	var time_to_next_beat = beat_interval - time_since_beat
+	var error = min(time_since_beat, time_to_next_beat)
 
-	return min(time_since_beat, time_to_next_beat)
+	# Determine if late or early based on which is closer
+	var is_late = time_since_beat < time_to_next_beat
+
+	return {"error": error, "is_late": is_late}
+
+func check_npc_auto_lift():
+	# Determine current beat
+	var current_beat = int(beat_timer / beat_interval)
+
+	# Check if this is a new beat and it's a tap beat
+	if current_beat != last_npc_beat:
+		var pattern_pos = current_beat % npc_pattern.size()
+		if npc_pattern[pattern_pos] == 1:
+			# This is a tap beat - NPC lifts
+			animate_npc_lift()
+
+			# Play success sound only during demo phase
+			if current_state == GameState.DEMO and success_player.stream:
+				success_player.play()
+
+			last_npc_beat = current_beat
 
 func animate_character_lift():
 	# Swap to "up" pose, then back to "down" after a delay
@@ -254,11 +368,28 @@ func animate_character_lift():
 		down_pose.visible = true
 		up_pose.visible = false
 
+func animate_npc_lift():
+	# Swap NPC to "up" pose, then back to "down" after a delay
+	var down_pose = npc_character.get_node("DownPose")
+	var up_pose = npc_character.get_node("UpPose")
+
+	down_pose.visible = false
+	up_pose.visible = true
+
+	await get_tree().create_timer(0.2).timeout
+
+	if current_state == GameState.DEMO or current_state == GameState.PLAYING:
+		down_pose.visible = true
+		up_pose.visible = false
+
 func show_timing_feedback(text: String, points: int):
+	# Debug: show timing error and early/late
+	var result = get_timing_error_detailed()
+	var timing_str = "%.3fs %s" % [result.error, "LATE" if result.is_late else "EARLY"]
 	if points > 0:
-		timing_feedback_label.text = "%s\n+%d" % [text, points]
+		timing_feedback_label.text = "%s\n+%d\n(%s)" % [text, points, timing_str]
 	else:
-		timing_feedback_label.text = text
+		timing_feedback_label.text = "%s\n(%s)" % [text, timing_str]
 
 	# Fade out after a moment
 	timing_feedback_label.modulate.a = 1.0
