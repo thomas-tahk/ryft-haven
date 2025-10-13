@@ -1,7 +1,6 @@
 extends Node2D
 
 # Signals
-signal beat_hit
 signal tap_evaluated(result: String, points: int)
 signal set_complete
 
@@ -47,7 +46,6 @@ var tap_results: Array = []  # Track timing quality for each tap
 # UI references
 @onready var instruction_label = $UI/InstructionLabel
 @onready var timing_feedback_label = $UI/TimingFeedbackLabel
-@onready var beat_marker = $GameArea/TimingIndicator/BeatMarker
 @onready var player_character = $GameArea/PlayerCharacter
 
 # Results screen references
@@ -58,7 +56,6 @@ var tap_results: Array = []  # Track timing quality for each tap
 @onready var breakdown_label = $UI/ResultsScreen/ResultsContainer/BreakdownLabel
 
 # Audio references
-@onready var metronome_player = $Audio/MetronomePlayer
 @onready var success_player = $Audio/SuccessPlayer
 @onready var fail_player = $Audio/FailPlayer
 
@@ -77,7 +74,6 @@ func _ready():
 	total_beats_in_pattern = beat_pattern.size()
 
 	# Connect signals
-	beat_hit.connect(_on_beat_hit)
 	tap_evaluated.connect(_on_tap_evaluated)
 	set_complete.connect(_on_set_complete)
 
@@ -96,9 +92,6 @@ func _process(delta: float):
 	if time_elapsed >= game_duration:
 		end_set()
 		return
-
-	# Update visual timing indicator
-	update_timing_indicator()
 
 func _input(event: InputEvent):
 	if event.is_action_pressed("lift"):
@@ -247,12 +240,6 @@ func get_timing_error() -> float:
 
 	return min(time_since_beat, time_to_next_beat)
 
-func update_timing_indicator():
-	# Move beat marker across the timing bar
-	var progress = fmod(beat_timer, beat_interval) / beat_interval
-	var bar_width = 300.0
-	beat_marker.position.x = progress * bar_width - 10
-
 func animate_character_lift():
 	# Swap to "up" pose, then back to "down" after a delay
 	var down_pose = player_character.get_node("DownPose")
@@ -278,11 +265,6 @@ func show_timing_feedback(text: String, points: int):
 	var tween = create_tween()
 	tween.tween_property(timing_feedback_label, "modulate:a", 0.0, 1.0)
 
-
-func _on_beat_hit():
-	# Play metronome sound on beat
-	if metronome_player.stream and current_state == GameState.PLAYING:
-		metronome_player.play()
 
 func _on_tap_evaluated(result: String, points: int):
 	pass  # Already handled in handle_tap

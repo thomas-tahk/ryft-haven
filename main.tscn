@@ -136,23 +136,7 @@ offset_right = 40.0
 offset_bottom = 60.0
 color = Color(0.3, 0.8, 0.3, 1)
 
-[node name="TimingIndicator" type="ColorRect" parent="GameArea"]
-offset_left = -150.0
-offset_top = 120.0
-offset_right = 150.0
-offset_bottom = 140.0
-color = Color(0.2, 0.2, 0.2, 1)
-
-[node name="BeatMarker" type="ColorRect" parent="GameArea/TimingIndicator"]
-offset_left = 140.0
-offset_top = 5.0
-offset_right = 160.0
-offset_bottom = 15.0
-color = Color(1, 1, 0, 1)
-
 [node name="Audio" type="Node" parent="."]
-
-[node name="MetronomePlayer" type="AudioStreamPlayer" parent="Audio"]
 
 [node name="SuccessPlayer" type="AudioStreamPlayer" parent="Audio"]
 
