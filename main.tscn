@@ -97,9 +97,9 @@ anchor_left = 0.5
 anchor_top = 1.0
 anchor_right = 0.5
 anchor_bottom = 1.0
-offset_left = -300.0
+offset_left = -500.0
 offset_top = -120.0
-offset_right = 300.0
+offset_right = 100.0
 offset_bottom = -40.0
 grow_horizontal = 2
 grow_vertical = 0
@@ -126,7 +126,15 @@ horizontal_alignment = 1
 position = Vector2(576, 324)
 
 [node name="NPCCharacter" type="Node2D" parent="GameArea"]
-position = Vector2(-120, 0)
+position = Vector2(-250, 0)
+
+[node name="BeatGlow" type="ColorRect" parent="GameArea/NPCCharacter"]
+visible = false
+offset_left = -140.0
+offset_top = -140.0
+offset_right = 140.0
+offset_bottom = 140.0
+color = Color(1, 0.8, 0.2, 0.3)
 
 [node name="DownPose" type="Sprite2D" parent="GameArea/NPCCharacter"]
 texture = ExtResource("4_npc_down")
@@ -136,7 +144,15 @@ visible = false
 texture = ExtResource("5_npc_up")
 
 [node name="PlayerCharacter" type="Node2D" parent="GameArea"]
-position = Vector2(120, 0)
+position = Vector2(250, 0)
+
+[node name="BeatGlow" type="ColorRect" parent="GameArea/PlayerCharacter"]
+visible = false
+offset_left = -140.0
+offset_top = -140.0
+offset_right = 140.0
+offset_bottom = 140.0
+color = Color(0.2, 0.6, 1, 0.3)
 
 [node name="DownPose" type="Sprite2D" parent="GameArea/PlayerCharacter"]
 texture = ExtResource("6_player_down")

@@ -7,7 +7,7 @@ signal set_complete
 # Game states
 enum GameState {
 	READY,
-	DEMO,
+	TUTORIAL,
 	COUNTDOWN,
 	PLAYING,
 	SET_COMPLETE
@@ -38,8 +38,8 @@ var time_elapsed: float = 0.0
 # PLAY: Full "AGDG GAME JAM" in morse code (~83 beats = 49.8s at 100 BPM)
 # 0 = rest, 1 = tap
 
-# Demo pattern: simple and repetitive (tap-tap-rest-tap)
-var demo_pattern: Array = [1, 1, 0, 1]
+# Tutorial pattern: 4 beats for interactive learning
+var tutorial_pattern: Array = [1, 1, 1, 1]  # 4 simple taps
 
 # Play pattern: "AGDG GAME JAM" morse code
 # A=.- G=--. D=-.. (space=3 rests between letters, 7 between words)
@@ -75,14 +75,20 @@ var play_pattern: Array = [
 	1,0,1
 ]
 
-var npc_pattern: Array = []  # Will be set to demo_pattern or play_pattern
+var npc_pattern: Array = []  # Will be set to tutorial_pattern or play_pattern
 var player_pattern: Array = []  # Player responds one beat after NPC
 var beat_pattern: Array = []  # Will hold beat indices to tap (for player during PLAY)
 var pattern_index: int = 0
 var total_beats_in_pattern: int = 0
 
+# Tutorial state
+var tutorial_step: int = 0  # Current beat in tutorial (0-3 for 4 beats)
+var tutorial_waiting_for_player: bool = false
+var tutorial_wait_start_time: float = 0.0
+var tutorial_timeout: float = 5.0  # 5 seconds timeout
+
 # Game duration (in seconds)
-var demo_duration: float = 6.0  # 2 loops of 4-beat pattern (~4.8s) + buffer
+var tutorial_duration: float = 20.0  # Max duration for tutorial (with timeouts)
 var countdown_duration: float = 0.0  # Will be 4 beats (calculated in _ready)
 var game_duration: float = 50.0  # Full "AGDG GAME JAM" morse pattern (~50s)
 var current_beat_in_pattern: int = 0
@@ -116,22 +122,22 @@ func _ready():
 	beat_interval = 60.0 / bpm
 	countdown_duration = beat_interval * 4  # 4 beats for countdown (3, 2, 1, GO)
 
-	# Use demo pattern for DEMO phase, play pattern for PLAY phase
+	# Use tutorial pattern for TUTORIAL phase, play pattern for PLAY phase
 	# NPC pattern will switch between them
-	npc_pattern = demo_pattern  # Start with demo pattern
+	npc_pattern = tutorial_pattern  # Start with tutorial pattern
 
 	# Player pattern is same as play pattern (synchronized)
 	player_pattern = play_pattern.duplicate()
 
 	# Generate beat pattern from play pattern for PLAY phase
-	# Offset by demo + countdown beats since player only plays after those
-	var demo_beats = int(demo_duration / beat_interval)
+	# Offset by tutorial + countdown beats since player only plays after those
+	var tutorial_beats = 8  # Tutorial uses call-and-response, so ~8 beats total
 	var countdown_beats = 4  # 3, 2, 1, GO
 	var pattern_length = play_pattern.size()
 	var play_beats = int(game_duration / beat_interval)
 
 	for i in range(play_beats):
-		var absolute_beat = demo_beats + countdown_beats + i
+		var absolute_beat = tutorial_beats + countdown_beats + i
 		var pattern_pos = i % pattern_length
 		if play_pattern[pattern_pos] == 1:
 			beat_pattern.append(absolute_beat)
@@ -147,32 +153,36 @@ func _ready():
 
 func _process(delta: float):
 	match current_state:
-		GameState.DEMO:
-			process_demo(delta)
+		GameState.TUTORIAL:
+			process_tutorial(delta)
 		GameState.COUNTDOWN:
 			process_countdown(delta)
 		GameState.PLAYING:
 			process_playing(delta)
 
-func process_demo(delta: float):
+func process_tutorial(delta: float):
 	# Update timers
 	beat_timer += delta
 	time_elapsed += delta
 
-	# Check for beats to auto-lift NPC
-	check_npc_auto_lift()
+	# Check for timeout if waiting for player
+	if tutorial_waiting_for_player:
+		if time_elapsed - tutorial_wait_start_time > tutorial_timeout:
+			# Timeout - move to next step or finish
+			tutorial_step += 1
+			if tutorial_step >= tutorial_pattern.size():
+				start_countdown()
+			else:
+				tutorial_waiting_for_player = false
 
-	# Check if demo duration is over
-	if time_elapsed >= demo_duration:
+	# Check if tutorial is completely finished
+	if tutorial_step >= tutorial_pattern.size() and not tutorial_waiting_for_player:
 		start_countdown()
 
 func process_countdown(delta: float):
-	# Keep beat timer going during countdown (don't break rhythm)
+	# Update timers
 	beat_timer += delta
 	time_elapsed += delta
-
-	# Keep NPC lifting during countdown as visual reference
-	check_npc_auto_lift()
 
 	countdown_timer += delta
 
@@ -198,7 +208,7 @@ func process_playing(delta: float):
 	check_npc_auto_lift()
 
 	# Check if game duration is over
-	if time_elapsed >= demo_duration + countdown_duration + game_duration:
+	if time_elapsed >= tutorial_duration + countdown_duration + game_duration:
 		end_set()
 		return
 
@@ -217,6 +227,24 @@ func handle_tap():
 		results_screen.visible = false
 		instruction_label.visible = true
 		get_tree().reload_current_scene()
+		return
+
+	if current_state == GameState.TUTORIAL:
+		# Handle tutorial response
+		if tutorial_waiting_for_player:
+			# Player responded!
+			animate_character_lift()
+			if success_player.stream:
+				success_player.play()
+
+			# Move to next tutorial step
+			tutorial_step += 1
+			tutorial_waiting_for_player = false
+
+			# Wait a beat, then NPC demonstrates next (or finish)
+			if tutorial_step < tutorial_pattern.size():
+				await get_tree().create_timer(beat_interval).timeout
+				do_npc_tutorial_lift()
 		return
 
 	if current_state != GameState.PLAYING:
@@ -269,16 +297,22 @@ func handle_tap():
 	pattern_index += 1
 
 func start_game():
-	# Start with demo
-	current_state = GameState.DEMO
+	# Start with interactive tutorial
+	current_state = GameState.TUTORIAL
 	beat_timer = 0.0
 	time_elapsed = 0.0
 	pattern_index = 0
 	current_beat_in_pattern = 0
 	last_npc_beat = -1
+	tutorial_step = 0
+	tutorial_waiting_for_player = false
 	tap_results.clear()
 	results_screen.visible = false
-	instruction_label.text = "WATCH, THEN LIFT AFTER ME"
+	instruction_label.text = "Follow my lead! I'm on 1, you're on 2"
+
+	# Start first NPC demonstration after a brief moment
+	await get_tree().create_timer(0.5).timeout
+	do_npc_tutorial_lift()
 
 func start_countdown():
 	current_state = GameState.COUNTDOWN
@@ -381,9 +415,23 @@ func get_timing_error_detailed() -> Dictionary:
 
 	return {"error": error, "is_late": is_late}
 
+func do_npc_tutorial_lift():
+	# NPC demonstrates a lift during tutorial
+	animate_npc_lift()
+	if success_player.stream:
+		success_player.play()
+
+	# Now wait for player response
+	tutorial_waiting_for_player = true
+	tutorial_wait_start_time = time_elapsed
+
 func check_npc_auto_lift():
 	# Determine current beat
 	var current_beat = int(beat_timer / beat_interval)
+
+	# Only auto-lift during PLAYING state (not during tutorial)
+	if current_state != GameState.PLAYING:
+		return
 
 	# Check if this is a new beat and it's a tap beat
 	if current_beat != last_npc_beat:
@@ -392,15 +440,9 @@ func check_npc_auto_lift():
 			# This is a tap beat - NPC lifts
 			animate_npc_lift()
 
-			# Play appropriate sound based on game state
-			if current_state == GameState.DEMO:
-				# DEMO: Normal success sound
-				if success_player.stream:
-					success_player.play()
-			elif current_state == GameState.PLAYING:
-				# PLAY: Lower-pitched cue sound (tells player WHEN to tap)
-				if npc_cue_player.stream:
-					npc_cue_player.play()
+			# PLAY: Lower-pitched cue sound (tells player WHEN to tap)
+			if npc_cue_player.stream:
+				npc_cue_player.play()
 
 			last_npc_beat = current_beat
 
@@ -408,13 +450,18 @@ func animate_character_lift():
 	# Swap to "up" pose, then back to "down" after a delay
 	var down_pose = player_character.get_node("DownPose")
 	var up_pose = player_character.get_node("UpPose")
+	var glow = player_character.get_node("BeatGlow")
 
+	# Show glow and up pose
+	glow.visible = true
 	down_pose.visible = false
 	up_pose.visible = true
 
 	await get_tree().create_timer(0.2).timeout
 
-	if current_state == GameState.PLAYING:
+	# Hide glow and return to down pose
+	glow.visible = false
+	if current_state == GameState.PLAYING or current_state == GameState.TUTORIAL:
 		down_pose.visible = true
 		up_pose.visible = false
 
@@ -422,13 +469,18 @@ func animate_npc_lift():
 	# Swap NPC to "up" pose, then back to "down" after a delay
 	var down_pose = npc_character.get_node("DownPose")
 	var up_pose = npc_character.get_node("UpPose")
+	var glow = npc_character.get_node("BeatGlow")
 
+	# Show glow and up pose
+	glow.visible = true
 	down_pose.visible = false
 	up_pose.visible = true
 
 	await get_tree().create_timer(0.2).timeout
 
-	if current_state == GameState.DEMO or current_state == GameState.PLAYING:
+	# Hide glow and return to down pose
+	glow.visible = false
+	if current_state == GameState.TUTORIAL or current_state == GameState.PLAYING:
 		down_pose.visible = true
 		up_pose.visible = false
 
