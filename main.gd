@@ -10,6 +10,7 @@ enum GameState {
 	TUTORIAL,
 	COUNTDOWN,
 	PLAYING,
+	CLIMAX,
 	SET_COMPLETE
 }
 
@@ -90,11 +91,13 @@ var tutorial_timeout: float = 5.0  # 5 seconds timeout
 # Game duration (in seconds)
 var tutorial_duration: float = 20.0  # Max duration for tutorial (with timeouts)
 var countdown_duration: float = 0.0  # Will be 4 beats (calculated in _ready)
-var game_duration: float = 50.0  # Full "AGDG GAME JAM" morse pattern (~50s)
+var game_duration: float = 48.6  # 81 beats at 100 BPM (0.6s per beat)
+var climax_duration: float = 6.0  # Extended spam to fill silence
 var current_beat_in_pattern: int = 0
 var countdown_timer: float = 0.0
 var countdown_step: int = 3  # 3, 2, 1, GO
 var last_npc_beat: int = -1  # Track last beat NPC lifted on
+var climax_taps: int = 0  # Count taps during climax
 
 # Game state
 var current_state: GameState = GameState.READY
@@ -159,6 +162,8 @@ func _process(delta: float):
 			process_countdown(delta)
 		GameState.PLAYING:
 			process_playing(delta)
+		GameState.CLIMAX:
+			process_climax(delta)
 
 func process_tutorial(delta: float):
 	# Update timers
@@ -207,26 +212,38 @@ func process_playing(delta: float):
 	# Check for beats to auto-lift NPC (visual guide)
 	check_npc_auto_lift()
 
-	# Check if game duration is over
+	# Check if game duration is over - transition to climax
 	if time_elapsed >= tutorial_duration + countdown_duration + game_duration:
+		start_climax()
+		return
+
+func process_climax(delta: float):
+	# Update timers
+	beat_timer += delta
+	time_elapsed += delta
+
+	# Check if climax duration is over
+	if time_elapsed >= tutorial_duration + countdown_duration + game_duration + climax_duration:
 		end_set()
 		return
 
 func _input(event: InputEvent):
 	if event.is_action_pressed("lift"):
 		handle_tap()
+	elif event.is_action_pressed("restart"):
+		handle_restart()
+
+func handle_restart():
+	# Restart only on SET_COMPLETE screen
+	if current_state == GameState.SET_COMPLETE:
+		results_screen.visible = false
+		instruction_label.visible = true
+		get_tree().reload_current_scene()
 
 func handle_tap():
 	if current_state == GameState.READY:
 		# Start the game
 		start_game()
-		return
-
-	if current_state == GameState.SET_COMPLETE:
-		# Restart
-		results_screen.visible = false
-		instruction_label.visible = true
-		get_tree().reload_current_scene()
 		return
 
 	if current_state == GameState.TUTORIAL:
@@ -245,6 +262,14 @@ func handle_tap():
 			if tutorial_step < tutorial_pattern.size():
 				await get_tree().create_timer(beat_interval).timeout
 				do_npc_tutorial_lift()
+		return
+
+	if current_state == GameState.CLIMAX:
+		# Climax spam mode - count every tap!
+		climax_taps += 1
+		animate_character_lift()
+		if success_player.stream:
+			success_player.play()
 		return
 
 	if current_state != GameState.PLAYING:
@@ -306,6 +331,7 @@ func start_game():
 	last_npc_beat = -1
 	tutorial_step = 0
 	tutorial_waiting_for_player = false
+	climax_taps = 0
 	tap_results.clear()
 	results_screen.visible = false
 	instruction_label.text = "Follow my lead! I'm on 1, you're on 2"
@@ -328,6 +354,11 @@ func start_playing():
 	pattern_index = 0
 	# Continue from where demo left off in time
 	instruction_label.text = "YOUR TURN!"
+
+func start_climax():
+	current_state = GameState.CLIMAX
+	climax_taps = 0
+	instruction_label.text = "FINISH STRONG! SPAM SPACE!"
 
 func end_set():
 	current_state = GameState.SET_COMPLETE
@@ -384,7 +415,12 @@ func end_set():
 	form_label.text = form_text
 	symbols_label.text = symbols
 	percentage_label.text = "%.0f%%" % percentage
-	breakdown_label.text = "Perfect: %d | Good: %d | OK: %d | Miss: %d" % [perfect_count, good_count, ok_count, miss_count]
+
+	# Include climax taps in breakdown
+	var breakdown_text = "Perfect: %d | Good: %d | OK: %d | Miss: %d" % [perfect_count, good_count, ok_count, miss_count]
+	if climax_taps > 0:
+		breakdown_text += "\nFinish Spam: %d taps!" % climax_taps
+	breakdown_label.text = breakdown_text
 
 	# Show results screen
 	results_screen.visible = true
@@ -433,24 +469,43 @@ func check_npc_auto_lift():
 	if current_state != GameState.PLAYING:
 		return
 
-	# Check if this is a new beat and it's a tap beat
+	# Check if this is a new beat
 	if current_beat != last_npc_beat:
-		var pattern_pos = current_beat % npc_pattern.size()
-		if npc_pattern[pattern_pos] == 1:
-			# This is a tap beat - NPC lifts
-			animate_npc_lift()
+		# Calculate pattern position relative to when PLAYING started
+		# Subtract tutorial and countdown beats to get position in play pattern
+		var tutorial_beats = 8
+		var countdown_beats = 4
+		var beats_into_play = current_beat - tutorial_beats - countdown_beats
 
-			# PLAY: Lower-pitched cue sound (tells player WHEN to tap)
-			if npc_cue_player.stream:
-				npc_cue_player.play()
+		# Check if pattern has ended - trigger climax immediately
+		if beats_into_play >= npc_pattern.size():
+			if current_state == GameState.PLAYING:
+				start_climax()
+			return
 
-			last_npc_beat = current_beat
+		# Only process if within pattern bounds
+		if beats_into_play >= 0 and beats_into_play < npc_pattern.size():
+			if npc_pattern[beats_into_play] == 1:
+				# This is a tap beat - NPC lifts with bright glow
+				animate_npc_lift()
+
+				# PLAY: Lower-pitched cue sound (tells player WHEN to tap)
+				if npc_cue_player.stream:
+					npc_cue_player.play()
+			else:
+				# This is a rest beat - show grey glow
+				animate_rest_beat()
+
+		last_npc_beat = current_beat
 
 func animate_character_lift():
 	# Swap to "up" pose, then back to "down" after a delay
 	var down_pose = player_character.get_node("DownPose")
 	var up_pose = player_character.get_node("UpPose")
 	var glow = player_character.get_node("BeatGlow")
+
+	# Ensure color is correct blue (not grey from rest beat)
+	glow.color = Color(0.2, 0.6, 1, 0.3)
 
 	# Show glow and up pose
 	glow.visible = true
@@ -471,6 +526,9 @@ func animate_npc_lift():
 	var up_pose = npc_character.get_node("UpPose")
 	var glow = npc_character.get_node("BeatGlow")
 
+	# Ensure color is correct orange (not grey from rest beat)
+	glow.color = Color(1, 0.8, 0.2, 0.3)
+
 	# Show glow and up pose
 	glow.visible = true
 	down_pose.visible = false
@@ -483,6 +541,29 @@ func animate_npc_lift():
 	if current_state == GameState.TUTORIAL or current_state == GameState.PLAYING:
 		down_pose.visible = true
 		up_pose.visible = false
+
+func animate_rest_beat():
+	# Show grey glow briefly for both characters on rest beats
+	var npc_glow = npc_character.get_node("BeatGlow")
+	var player_glow = player_character.get_node("BeatGlow")
+
+	# Store original colors
+	var npc_original_color = npc_glow.color
+	var player_original_color = player_glow.color
+
+	# Change to grey and show
+	npc_glow.color = Color(0.5, 0.5, 0.5, 0.2)
+	player_glow.color = Color(0.5, 0.5, 0.5, 0.2)
+	npc_glow.visible = true
+	player_glow.visible = true
+
+	await get_tree().create_timer(0.15).timeout
+
+	# Hide and restore colors
+	npc_glow.visible = false
+	player_glow.visible = false
+	npc_glow.color = npc_original_color
+	player_glow.color = player_original_color
 
 func show_timing_feedback(text: String, points: int):
 	if points > 0:

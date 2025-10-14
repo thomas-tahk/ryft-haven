@@ -88,7 +88,7 @@ layout_mode = 2
 [node name="RetryLabel" type="Label" parent="UI/ResultsScreen/ResultsContainer"]
 layout_mode = 2
 theme_override_font_sizes/font_size = 22
-text = "PRESS SPACE TO TRY AGAIN"
+text = "PRESS R TO TRY AGAIN"
 horizontal_alignment = 1
 
 [node name="InstructionLabel" type="Label" parent="UI"]
