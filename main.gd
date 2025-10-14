@@ -433,13 +433,10 @@ func animate_npc_lift():
 		up_pose.visible = false
 
 func show_timing_feedback(text: String, points: int):
-	# Debug: show timing error and early/late
-	var result = get_timing_error_detailed()
-	var timing_str = "%.3fs %s" % [result.error, "LATE" if result.is_late else "EARLY"]
 	if points > 0:
-		timing_feedback_label.text = "%s\n+%d\n(%s)" % [text, points, timing_str]
+		timing_feedback_label.text = "%s\n+%d" % [text, points]
 	else:
-		timing_feedback_label.text = "%s\n(%s)" % [text, timing_str]
+		timing_feedback_label.text = text
 
 	# Fade out after a moment
 	timing_feedback_label.modulate.a = 1.0
