@@ -27,10 +27,12 @@ A single-screen rhythm game where players time button presses to successfully co
 
 ### Current Implementation (What's Actually Built)
 - **Single tap mechanic** - Just press SPACE on beat (no hold/release)
-- **Set-based gameplay** - Complete 20 taps, then receive grade
-- **Hidden scoring** - No live score, graded at end (S/A/B/C/D/F ranks)
+- **8-beat rhythm pattern** - tap-tap-rest-tap-rest-rest-tap-rest (loops 4 times)
+- **~32 second duration** - Short, focused session
+- **Hidden scoring** - No live score, graded at end with flexing arm symbols (💪 0-5)
 - **Two-pose animation** - Character swaps between down/up poses
 - **Fixed BPM** - 100 BPM, no progression
+- **Widened timing windows** - More forgiving (OK: 0.20s, GOOD: 0.12s, PERFECT: 0.05s)
 - **Web-export optimized** - Delta-based timing (not audio sync)
 
 **Why?** Simpler = better for game jam. Rhythm feel matters more than complexity.
@@ -42,17 +44,18 @@ See PROJECT_SUMMARY.md for full development history.
 ## Core Mechanic (CURRENT)
 
 ### Single-Tap Rhythm System
-- **Tap on beat:** Player presses SPACE when beat marker is at the right edge
+- **Rhythm pattern:** 8-beat loop (tap-tap-rest-tap-rest-rest-tap-rest) repeats 4 times
+- **Tap on "tap beats":** Player presses SPACE only on specific beats (16 total across ~32 seconds)
 - **Character animates:** Swaps from "down" pose to "up" pose briefly
 - **Timing evaluated:** PERFECT/GOOD/OK/MISS based on timing precision
-- **Continue until set complete:** 20 taps total, then grade screen
+- **Continue until time runs out:** Game ends after ~32 seconds, shows results
 
-### Timing Windows (from most to least precise)
+### Timing Windows (WIDENED - from most to least precise)
 ```
-PERFECT: ±0.02 seconds (100 points)
-GOOD:    ±0.05 seconds (50 points)
-OK:      ±0.08 seconds (25 points)
-MISS:    Outside window (0 points, combo break)
+PERFECT: ±0.05 seconds (100 points)
+GOOD:    ±0.12 seconds (85 points)
+OK:      ±0.20 seconds (65 points)
+MISS:    Outside window (0 points)
 ```
 
 ---
@@ -61,21 +64,25 @@ MISS:    Outside window (0 points, combo break)
 
 ### Single-Set Structure
 1. **Fixed BPM:** 100 (moderate tempo)
-2. **Fixed pattern:** Tap on every beat (20 total)
-3. **No progression:** Same difficulty throughout set
-4. **Set completes** even if you miss - all taps are evaluated
+2. **8-beat pattern:** tap-tap-rest-tap-rest-rest-tap-rest (loops 4 times)
+3. **Duration:** ~32 seconds (4 pattern loops)
+4. **Total taps:** 16 tap opportunities
+5. **No progression:** Same difficulty throughout
+6. **Set completes** after time runs out - all taps are evaluated
 
-### Grading System (End of Set)
-- **S Grade:** 95%+ of maximum points
-- **A Grade:** 85-94%
-- **B Grade:** 75-84%
-- **C Grade:** 65-74%
-- **D Grade:** 50-64%
-- **F Grade:** Below 50%
+### Grading System - Flexing Arms 💪 (End of Set)
+- **5 Arms (95%+):** PERFECT FORM
+- **4 Arms (85-94%):** GREAT FORM
+- **3 Arms (70-84%):** GOOD FORM
+- **2 Arms (50-69%):** NEEDS WORK
+- **1 Arm (30-49%):** SLOPPY FORM
+- **0 Arms (<30%):** SORRY SHAPE
 
 **Displayed stats:**
-- Final grade and percentage
-- Perfect / Good / OK / Miss counts
+- Form rating text (e.g., "PERFECT FORM")
+- Flexing arm symbols (0-5 💪)
+- Percentage score
+- Perfect / Good / OK / Miss breakdown
 - Option to retry immediately
 
 ---
@@ -90,7 +97,7 @@ MISS:    Outside window (0 points, combo break)
 ### Screen Layout (CURRENT)
 ```
 ┌─────────────────────────────────┐
-│  BEAT: 5 / 20                   │
+│  (No beat counter)              │
 ├─────────────────────────────────┤
 │                                 │
 │      [Character Sprite]         │ ← Swaps down/up on tap
@@ -100,6 +107,23 @@ MISS:    Outside window (0 points, combo break)
 │    [Timing Indicator Bar]       │ ← Yellow marker slides
 │                                 │
 │    PRESS SPACE TO START         │ ← Instruction text
+└─────────────────────────────────┘
+
+### Results Screen (CURRENT)
+```
+┌─────────────────────────────────┐
+│     WORKOUT SUMMARY             │
+│                                 │
+│      PERFECT FORM               │
+│                                 │
+│    💪 💪 💪 💪 💪               │
+│                                 │
+│         98%                     │
+│                                 │
+│  Perfect: 15 | Good: 1          │
+│  OK: 0 | Miss: 0                │
+│                                 │
+│  PRESS SPACE TO TRY AGAIN       │
 └─────────────────────────────────┘
 ```
 
@@ -240,26 +264,28 @@ func handle_tap():
 - [x] Visual timing indicator (sliding marker)
 - [x] Placeholder character animation (2 poses)
 
-### Next Steps (Day 2)
-- [ ] **Find/add audio files** (CRITICAL)
+### Completed (Day 1 continued)
+- [x] Implement 8-beat rhythm pattern
+- [x] Widen timing windows for better feel
+- [x] Rebalance scoring to reward hitting beats
+- [x] Replace letter grades with flexing arm symbols
+- [x] Create full-screen results layout
+- [x] Remove beat counter from UI
+
+### Critical Next Steps (Remaining time: ~3-5 hours)
+- [ ] **Add audio files** (CRITICAL - makes pattern audible)
   - Metronome tick
   - Success sound
   - Fail sound
+- [ ] **Add visual tap cue** (color/glow on tap beats)
 - [ ] **Find/create character sprites**
   - Down pose
   - Up pose
   - See SPRITE_GUIDE.md
-- [ ] **Playtest and tune timing windows**
-  - Adjust if too strict/lenient
-  - Test with audio enabled
-- [ ] **Test web export**
-  - Ensure timing works in browser
-
-### Polish (Day 3)
-- [ ] Create varied beat patterns (not every beat)
-- [ ] Add visual polish (particle effects, screen shake)
-- [ ] Multiple NPC characters (if time)
-- [ ] Background music integration
+- [ ] **Playtest with audio/visuals**
+  - Ensure pattern is clear
+  - Tune timing if needed
+- [ ] **Test web export** (if time)
 
 ### Final (Day 4)
 - [ ] Final playtesting and balance
@@ -274,19 +300,22 @@ func handle_tap():
 ### Minimum Viable Product (MVP)
 - [x] Beat plays at consistent tempo (delta-based, 100 BPM)
 - [x] Player can tap with timing feedback
-- [x] Set-based grading system (S/A/B/C/D/F)
-- [x] Set completes after 20 taps
+- [x] 8-beat rhythm pattern implementation
+- [x] Set-based grading with flexing arm symbols (0-5 💪)
+- [x] Set completes after ~32 seconds
 - [x] Basic visual representation (placeholder rectangles)
 - [x] Visual feedback for timing quality (PERFECT/GOOD/OK text)
-- [ ] **NEEDED:** Audio files (metronome, success, fail)
+- [x] Full-screen results with form ratings
+- [x] Widened timing windows and rebalanced scoring
+- [ ] **CRITICAL:** Audio files (metronome makes pattern audible)
+- [ ] **CRITICAL:** Visual cue for tap vs rest beats
 - [ ] **NEEDED:** Character sprites (down/up poses)
 
 ### Stretch Goals (if time permits)
-- [ ] Varied beat patterns (not just every beat)
+- [ ] Additional varied beat patterns
 - [ ] Multiple NPC characters (Rhythm Heaven style)
 - [ ] Particle effects on successful tap
 - [ ] Screen shake/camera effects
-- [ ] BPM changes within a set
 - [ ] Background music track
 - [ ] Web export testing
 
@@ -353,4 +382,6 @@ func handle_tap():
 - **main.gd** - Core game logic (~244 lines, well-commented)
 - **main.tscn** - Main game scene
 
-**Current Status:** Core gameplay complete, needs audio + sprites
+**Current Status:** Core gameplay complete with 8-beat pattern and flexing arm grading. **CRITICAL MISSING:** Audio files and visual tap cues (pattern is invisible without them). Also needs character sprites for visual polish.
+
+**Last Updated:** After timing/scoring/grading refinements (third iteration)

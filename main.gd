@@ -33,24 +33,58 @@ var beat_interval: float = 0.0
 var beat_timer: float = 0.0
 var time_elapsed: float = 0.0
 
-# Rhythm pattern (morse code: AGDG)
-# A = .-  (tap rest tap)
-# G = --. (tap rest tap rest tap)
-# D = -.. (tap rest tap rest tap)
-# G = --. (tap rest tap rest tap)
+# Rhythm patterns
+# DEMO: Simple 4-beat pattern to teach mechanic
+# PLAY: Full "AGDG GAME JAM" in morse code (~83 beats = 49.8s at 100 BPM)
 # 0 = rest, 1 = tap
-# Pattern spells "AGDG" in morse code (24 beats = 14.4s at 100 BPM)
-var base_pattern: Array = [1,0,1, 0,0, 1,0,1,0,1, 0,0, 1,0,1,0,1, 0,0, 1,0,1,0,1]
-var npc_pattern: Array = [1,0,1, 0,0, 1,0,1,0,1, 0,0, 1,0,1,0,1, 0,0, 1,0,1,0,1]  # Same as base
+
+# Demo pattern: simple and repetitive (tap-tap-rest-tap)
+var demo_pattern: Array = [1, 1, 0, 1]
+
+# Play pattern: "AGDG GAME JAM" morse code
+# A=.- G=--. D=-.. (space=3 rests between letters, 7 between words)
+# AGDG: .- / --. / -.. / --.
+# GAME: --. / .- / -- / .
+# JAM: .--- / .- / --
+var play_pattern: Array = [
+	# A (.- = tap rest tap)
+	1,0,1, 0,0,0,
+	# G (--. = tap rest tap rest tap)
+	1,0,1,0,1, 0,0,0,
+	# D (-.. = tap rest tap rest tap)
+	1,0,1,0,1, 0,0,0,
+	# G (--. = tap rest tap rest tap)
+	1,0,1,0,1,
+	# Word space (7 rests)
+	0,0,0,0,0,0,0,
+	# G (--.  = tap rest tap rest tap)
+	1,0,1,0,1, 0,0,0,
+	# A (.- = tap rest tap)
+	1,0,1, 0,0,0,
+	# M (-- = tap rest tap)
+	1,0,1, 0,0,0,
+	# E (. = tap)
+	1,
+	# Word space (7 rests)
+	0,0,0,0,0,0,0,
+	# J (.--- = tap rest tap rest tap rest tap)
+	1,0,1,0,1,0,1, 0,0,0,
+	# A (.- = tap rest tap)
+	1,0,1, 0,0,0,
+	# M (-- = tap rest tap)
+	1,0,1
+]
+
+var npc_pattern: Array = []  # Will be set to demo_pattern or play_pattern
 var player_pattern: Array = []  # Player responds one beat after NPC
 var beat_pattern: Array = []  # Will hold beat indices to tap (for player during PLAY)
 var pattern_index: int = 0
 var total_beats_in_pattern: int = 0
 
 # Game duration (in seconds)
-var demo_duration: float = 16.0  # 2 loops of pattern for demonstration
+var demo_duration: float = 6.0  # 2 loops of 4-beat pattern (~4.8s) + buffer
 var countdown_duration: float = 0.0  # Will be 4 beats (calculated in _ready)
-var game_duration: float = 32.0  # 8-beat loop x 4 repetitions at 100 BPM
+var game_duration: float = 50.0  # Full "AGDG GAME JAM" morse pattern (~50s)
 var current_beat_in_pattern: int = 0
 var countdown_timer: float = 0.0
 var countdown_step: int = 3  # 3, 2, 1, GO
@@ -76,26 +110,30 @@ var tap_results: Array = []  # Track timing quality for each tap
 # Audio references
 @onready var success_player = $Audio/SuccessPlayer
 @onready var fail_player = $Audio/FailPlayer
+@onready var npc_cue_player = $Audio/NPCCuePlayer  # Lower-pitched for NPC cues during PLAY
 
 func _ready():
 	beat_interval = 60.0 / bpm
 	countdown_duration = beat_interval * 4  # 4 beats for countdown (3, 2, 1, GO)
 
-	# Generate player pattern - synchronized with NPC (same timing)
-	# Player taps at same time as NPC, wide late-window accounts for reaction time
-	var pattern_length = npc_pattern.size()
-	player_pattern = npc_pattern.duplicate()  # Same as NPC pattern
+	# Use demo pattern for DEMO phase, play pattern for PLAY phase
+	# NPC pattern will switch between them
+	npc_pattern = demo_pattern  # Start with demo pattern
 
-	# Generate beat pattern from player pattern for game duration
+	# Player pattern is same as play pattern (synchronized)
+	player_pattern = play_pattern.duplicate()
+
+	# Generate beat pattern from play pattern for PLAY phase
 	# Offset by demo + countdown beats since player only plays after those
 	var demo_beats = int(demo_duration / beat_interval)
 	var countdown_beats = 4  # 3, 2, 1, GO
+	var pattern_length = play_pattern.size()
 	var play_beats = int(game_duration / beat_interval)
 
 	for i in range(play_beats):
 		var absolute_beat = demo_beats + countdown_beats + i
-		var pattern_pos = absolute_beat % pattern_length
-		if player_pattern[pattern_pos] == 1:
+		var pattern_pos = i % pattern_length
+		if play_pattern[pattern_pos] == 1:
 			beat_pattern.append(absolute_beat)
 
 	total_beats_in_pattern = beat_pattern.size()
@@ -250,6 +288,8 @@ func start_countdown():
 
 func start_playing():
 	current_state = GameState.PLAYING
+	# Switch NPC to play pattern
+	npc_pattern = play_pattern
 	# Reset pattern index for player's turn
 	pattern_index = 0
 	# Continue from where demo left off in time
@@ -352,9 +392,15 @@ func check_npc_auto_lift():
 			# This is a tap beat - NPC lifts
 			animate_npc_lift()
 
-			# Play success sound only during demo phase
-			if current_state == GameState.DEMO and success_player.stream:
-				success_player.play()
+			# Play appropriate sound based on game state
+			if current_state == GameState.DEMO:
+				# DEMO: Normal success sound
+				if success_player.stream:
+					success_player.play()
+			elif current_state == GameState.PLAYING:
+				# PLAY: Lower-pitched cue sound (tells player WHEN to tap)
+				if npc_cue_player.stream:
+					npc_cue_player.play()
 
 			last_npc_beat = current_beat
 

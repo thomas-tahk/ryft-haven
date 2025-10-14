@@ -1,6 +1,8 @@
-[gd_scene load_steps=2 format=3 uid="uid://cqsf1kj0jepqr"]
+[gd_scene load_steps=4 format=3 uid="uid://cqsf1kj0jepqr"]
 
 [ext_resource type="Script" path="res://main.gd" id="1_j2o3v"]
+[ext_resource type="AudioStream" path="res://audio/success-ding.mp3" id="2_success"]
+[ext_resource type="AudioStream" path="res://audio/fail-thud.mp3" id="3_fail"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_j2o3v")
@@ -158,5 +160,11 @@ color = Color(0.3, 0.8, 0.3, 1)
 [node name="Audio" type="Node" parent="."]
 
 [node name="SuccessPlayer" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("2_success")
 
 [node name="FailPlayer" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("3_fail")
+
+[node name="NPCCuePlayer" type="AudioStreamPlayer" parent="Audio"]
+stream = ExtResource("2_success")
+pitch_scale = 0.8
