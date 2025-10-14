@@ -1,8 +1,12 @@
-[gd_scene load_steps=4 format=3 uid="uid://cqsf1kj0jepqr"]
+[gd_scene load_steps=8 format=3 uid="uid://cqsf1kj0jepqr"]
 
 [ext_resource type="Script" path="res://main.gd" id="1_j2o3v"]
 [ext_resource type="AudioStream" path="res://audio/success-ding.mp3" id="2_success"]
 [ext_resource type="AudioStream" path="res://audio/fail-thud.mp3" id="3_fail"]
+[ext_resource type="Texture2D" path="res://sprites/npc-down.png" id="4_npc_down"]
+[ext_resource type="Texture2D" path="res://sprites/npc-up.png" id="5_npc_up"]
+[ext_resource type="Texture2D" path="res://sprites/player-down.png" id="6_player_down"]
+[ext_resource type="Texture2D" path="res://sprites/player-up.png" id="7_player_up"]
 
 [node name="Main" type="Node2D"]
 script = ExtResource("1_j2o3v")
@@ -124,38 +128,22 @@ position = Vector2(576, 324)
 [node name="NPCCharacter" type="Node2D" parent="GameArea"]
 position = Vector2(-120, 0)
 
-[node name="DownPose" type="ColorRect" parent="GameArea/NPCCharacter"]
-offset_left = -40.0
-offset_top = -30.0
-offset_right = 40.0
-offset_bottom = 60.0
-color = Color(0.9, 0.6, 0.2, 1)
+[node name="DownPose" type="Sprite2D" parent="GameArea/NPCCharacter"]
+texture = ExtResource("4_npc_down")
 
-[node name="UpPose" type="ColorRect" parent="GameArea/NPCCharacter"]
+[node name="UpPose" type="Sprite2D" parent="GameArea/NPCCharacter"]
 visible = false
-offset_left = -40.0
-offset_top = -80.0
-offset_right = 40.0
-offset_bottom = 60.0
-color = Color(0.95, 0.8, 0.3, 1)
+texture = ExtResource("5_npc_up")
 
 [node name="PlayerCharacter" type="Node2D" parent="GameArea"]
 position = Vector2(120, 0)
 
-[node name="DownPose" type="ColorRect" parent="GameArea/PlayerCharacter"]
-offset_left = -40.0
-offset_top = -30.0
-offset_right = 40.0
-offset_bottom = 60.0
-color = Color(0.2, 0.6, 0.8, 1)
+[node name="DownPose" type="Sprite2D" parent="GameArea/PlayerCharacter"]
+texture = ExtResource("6_player_down")
 
-[node name="UpPose" type="ColorRect" parent="GameArea/PlayerCharacter"]
+[node name="UpPose" type="Sprite2D" parent="GameArea/PlayerCharacter"]
 visible = false
-offset_left = -40.0
-offset_top = -80.0
-offset_right = 40.0
-offset_bottom = 60.0
-color = Color(0.3, 0.8, 0.3, 1)
+texture = ExtResource("7_player_up")
 
 [node name="Audio" type="Node" parent="."]
 
